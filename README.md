@@ -11,3 +11,5 @@ npm run dev
 ## Deploy on Cloudflare (Workers Builds)
 - Build command: `npm run build`
 - Deploy command: `npx wrangler deploy` (reads `wrangler.jsonc`, serves `./dist`)
+
+_Redeploy trigger._
