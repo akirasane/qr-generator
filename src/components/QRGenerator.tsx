@@ -1,5 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
 import type QRCodeStyling from 'qr-code-styling';
+import { FilePond, registerPlugin } from 'react-filepond';
+import FilePondPluginImagePreview from 'filepond-plugin-image-preview';
+import FilePondPluginFileValidateType from 'filepond-plugin-file-validate-type';
+import FilePondPluginFileValidateSize from 'filepond-plugin-file-validate-size';
+import type { FilePondFile } from 'filepond';
+import 'filepond/dist/filepond.min.css';
+import 'filepond-plugin-image-preview/dist/filepond-plugin-image-preview.min.css';
+
+registerPlugin(FilePondPluginImagePreview, FilePondPluginFileValidateType, FilePondPluginFileValidateSize);
 
 type DotType = 'square' | 'dots' | 'rounded' | 'extra-rounded' | 'classy' | 'classy-rounded';
 type CornerSquareType = 'square' | 'dot' | 'extra-rounded';
@@ -33,8 +42,9 @@ const CORNER_DOT_TYPES: CornerDotType[] = ['square', 'dot'];
 const FORMATS = ['png', 'svg', 'jpeg', 'webp'] as const;
 const SIZE = 300;
 
-const inputCls = 'w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm';
-const labelCls = 'block text-xs font-medium text-slate-600 mb-1';
+const inputCls =
+  'w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm shadow-sm transition focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-200 disabled:bg-slate-100 disabled:text-slate-400';
+const labelCls = 'mb-1 block text-xs font-semibold uppercase tracking-wide text-slate-500';
 
 function Field({ label, children }: { label: string; children: React.ReactNode }) {
   return (
@@ -51,7 +61,7 @@ function ColorInput({ value, onChange }: { value: string; onChange: (v: string) 
       type="color"
       value={value}
       onChange={(e) => onChange(e.target.value)}
-      className="h-9 w-full cursor-pointer rounded-lg border border-slate-300 bg-white p-1"
+      className="h-9 w-full cursor-pointer rounded-lg border border-slate-300 bg-white p-1 shadow-sm"
     />
   );
 }
@@ -130,8 +140,9 @@ export default function QRGenerator() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ready, text, style, logo, logoSize, logoMargin, hideDots, ec]);
 
-  const onLogo = (file?: File) => {
-    if (!file) return;
+  const onLogo = (files: FilePondFile[]) => {
+    const file = files[0]?.file;
+    if (!file) return setLogo(undefined);
     const reader = new FileReader();
     reader.onload = () => setLogo(reader.result as string);
     reader.readAsDataURL(file);
@@ -202,9 +213,15 @@ export default function QRGenerator() {
   };
 
   return (
-    <main className="mx-auto grid max-w-5xl gap-6 p-4 md:grid-cols-[1fr_340px] md:p-8">
-      <section className="space-y-5 rounded-2xl bg-white p-5 shadow-sm">
-        <h1 className="text-xl font-semibold">QR Code Generator</h1>
+    <main className="mx-auto max-w-5xl p-4 md:p-8">
+      <header className="mb-6 text-center">
+        <h1 className="bg-gradient-to-r from-indigo-600 to-fuchsia-600 bg-clip-text text-3xl font-bold text-transparent md:text-4xl">
+          QR Code Generator
+        </h1>
+        <p className="mt-1 text-sm text-slate-500">Style it, add your logo, download.</p>
+      </header>
+      <div className="grid gap-6 md:grid-cols-[1fr_340px]">
+      <section className="space-y-5 rounded-2xl border border-slate-200 bg-white p-5 shadow-lg shadow-slate-200/60 md:p-6">
 
         <Field label="Text or URL">
           <textarea className={inputCls + ' h-24'} value={text} onChange={(e) => setText(e.target.value)} />
@@ -220,8 +237,10 @@ export default function QRGenerator() {
                   setStyle(PRESETS[name]);
                   setPreset(name);
                 }}
-                className={`rounded-full border px-3 py-1 text-sm ${
-                  preset === name ? 'border-blue-600 bg-blue-600 text-white' : 'border-slate-300 bg-white'
+                className={`rounded-full border px-3 py-1 text-sm transition ${
+                  preset === name
+                    ? 'border-indigo-600 bg-indigo-600 text-white shadow'
+                    : 'border-slate-300 bg-white hover:border-indigo-400 hover:text-indigo-600'
                 }`}
               >
                 {name}
@@ -311,14 +330,15 @@ export default function QRGenerator() {
 
         <div className="space-y-3 border-t border-slate-200 pt-4">
           <label className={labelCls}>Logo</label>
-          <div className="flex items-center gap-3">
-            <input type="file" accept="image/*" onChange={(e) => onLogo(e.target.files?.[0])} className="text-sm" />
-            {logo && (
-              <button onClick={() => setLogo(undefined)} className="rounded-lg border border-slate-300 px-3 py-1 text-sm">
-                Remove
-              </button>
-            )}
-          </div>
+          <FilePond
+            allowMultiple={false}
+            acceptedFileTypes={['image/*']}
+            maxFileSize="2MB"
+            imagePreviewHeight={90}
+            credits={false}
+            labelIdle='Drag &amp; drop your logo or <span class="filepond--label-action">Browse</span>'
+            onupdatefiles={onLogo}
+          />
           {logo && (
             <>
               <Field label={`Logo size: ${Math.round(logoSize * 100)}%`}>
@@ -336,8 +356,8 @@ export default function QRGenerator() {
         </div>
       </section>
 
-      <aside className="h-fit space-y-4 rounded-2xl bg-white p-5 shadow-sm md:sticky md:top-8">
-        <div className="overflow-hidden rounded-lg" style={{ background: style.bg }}>
+      <aside className="h-fit space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-lg shadow-slate-200/60 md:sticky md:top-8">
+        <div className="overflow-hidden rounded-xl ring-1 ring-slate-200" style={{ background: style.bg }}>
           <div ref={boxRef} className="flex justify-center" />
           {showCaption && caption.trim() !== '' && (
             <div
@@ -352,11 +372,12 @@ export default function QRGenerator() {
           <select className={inputCls} value={format} onChange={(e) => setFormat(e.target.value as typeof format)}>
             {FORMATS.map((f) => <option key={f} value={f}>{f.toUpperCase()}</option>)}
           </select>
-          <button onClick={download} className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white">
+          <button onClick={download} className="rounded-lg bg-gradient-to-r from-indigo-600 to-fuchsia-600 px-5 py-2 text-sm font-semibold text-white shadow transition hover:opacity-90 active:scale-95">
             Download
           </button>
         </div>
       </aside>
+      </div>
     </main>
   );
 }
