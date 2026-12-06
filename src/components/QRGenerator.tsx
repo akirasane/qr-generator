@@ -1,0 +1,259 @@
+import { useEffect, useRef, useState } from 'react';
+import type QRCodeStyling from 'qr-code-styling';
+
+type DotType = 'square' | 'dots' | 'rounded' | 'extra-rounded' | 'classy' | 'classy-rounded';
+type CornerSquareType = 'square' | 'dot' | 'extra-rounded';
+type CornerDotType = 'square' | 'dot';
+
+interface Style {
+  dotType: DotType;
+  cornerSquareType: CornerSquareType;
+  cornerDotType: CornerDotType;
+  useGradient: boolean;
+  color: string;
+  color2: string;
+  gradientRotation: number; // degrees
+  cornerColor: string;
+  cornerDotColor: string;
+  bg: string;
+}
+
+const PRESETS: Record<string, Style> = {
+  Classic: { dotType: 'square', cornerSquareType: 'square', cornerDotType: 'square', useGradient: false, color: '#000000', color2: '#000000', gradientRotation: 0, cornerColor: '#000000', cornerDotColor: '#000000', bg: '#ffffff' },
+  Rounded: { dotType: 'rounded', cornerSquareType: 'extra-rounded', cornerDotType: 'dot', useGradient: false, color: '#1e293b', color2: '#1e293b', gradientRotation: 0, cornerColor: '#1e293b', cornerDotColor: '#1e293b', bg: '#ffffff' },
+  Dots: { dotType: 'dots', cornerSquareType: 'dot', cornerDotType: 'dot', useGradient: false, color: '#7c3aed', color2: '#7c3aed', gradientRotation: 0, cornerColor: '#5b21b6', cornerDotColor: '#5b21b6', bg: '#ffffff' },
+  Ocean: { dotType: 'rounded', cornerSquareType: 'extra-rounded', cornerDotType: 'dot', useGradient: true, color: '#0ea5e9', color2: '#1d4ed8', gradientRotation: 45, cornerColor: '#1d4ed8', cornerDotColor: '#0ea5e9', bg: '#ffffff' },
+  Sunset: { dotType: 'classy-rounded', cornerSquareType: 'extra-rounded', cornerDotType: 'dot', useGradient: true, color: '#f97316', color2: '#db2777', gradientRotation: 135, cornerColor: '#db2777', cornerDotColor: '#f97316', bg: '#fff7ed' },
+  Night: { dotType: 'classy', cornerSquareType: 'square', cornerDotType: 'square', useGradient: false, color: '#e2e8f0', color2: '#e2e8f0', gradientRotation: 0, cornerColor: '#38bdf8', cornerDotColor: '#38bdf8', bg: '#0f172a' },
+};
+
+const DOT_TYPES: DotType[] = ['square', 'dots', 'rounded', 'extra-rounded', 'classy', 'classy-rounded'];
+const CORNER_SQUARE_TYPES: CornerSquareType[] = ['square', 'dot', 'extra-rounded'];
+const CORNER_DOT_TYPES: CornerDotType[] = ['square', 'dot'];
+const FORMATS = ['png', 'svg', 'jpeg', 'webp'] as const;
+const SIZE = 300;
+
+const inputCls = 'w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm';
+const labelCls = 'block text-xs font-medium text-slate-600 mb-1';
+
+function Field({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <div>
+      <label className={labelCls}>{label}</label>
+      {children}
+    </div>
+  );
+}
+
+function ColorInput({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+  return (
+    <input
+      type="color"
+      value={value}
+      onChange={(e) => onChange(e.target.value)}
+      className="h-9 w-full cursor-pointer rounded-lg border border-slate-300 bg-white p-1"
+    />
+  );
+}
+
+export default function QRGenerator() {
+  const [text, setText] = useState('https://example.com');
+  const [style, setStyle] = useState<Style>(PRESETS.Rounded);
+  const [preset, setPreset] = useState('Rounded');
+  const [logo, setLogo] = useState<string | undefined>();
+  const [logoSize, setLogoSize] = useState(0.3);
+  const [logoMargin, setLogoMargin] = useState(6);
+  const [hideDots, setHideDots] = useState(true);
+  const [format, setFormat] = useState<(typeof FORMATS)[number]>('png');
+  const [ec, setEc] = useState<'L' | 'M' | 'Q' | 'H'>('Q');
+
+  const boxRef = useRef<HTMLDivElement>(null);
+  const qrRef = useRef<QRCodeStyling | null>(null);
+  const [ready, setReady] = useState(false);
+
+  const set = <K extends keyof Style>(k: K, v: Style[K]) => {
+    setStyle((s) => ({ ...s, [k]: v }));
+    setPreset('Custom');
+  };
+
+  const buildOptions = () => ({
+    width: SIZE,
+    height: SIZE,
+    type: 'svg' as const,
+    data: text || ' ',
+    image: logo,
+    margin: 8,
+    // a logo covers part of the code, so use the highest error correction
+    qrOptions: { errorCorrectionLevel: logo ? ('H' as const) : ec },
+    imageOptions: { hideBackgroundDots: hideDots, imageSize: logoSize, margin: logoMargin, crossOrigin: 'anonymous' },
+    dotsOptions: style.useGradient
+      ? {
+          type: style.dotType,
+          gradient: {
+            type: 'linear' as const,
+            rotation: (style.gradientRotation * Math.PI) / 180,
+            colorStops: [
+              { offset: 0, color: style.color },
+              { offset: 1, color: style.color2 },
+            ],
+          },
+        }
+      : { type: style.dotType, color: style.color },
+    cornersSquareOptions: { type: style.cornerSquareType, color: style.cornerColor },
+    cornersDotOptions: { type: style.cornerDotType, color: style.cornerDotColor },
+    backgroundOptions: { color: style.bg },
+  });
+
+  // create once (client only)
+  useEffect(() => {
+    let cancelled = false;
+    import('qr-code-styling').then(({ default: QRCodeStyling }) => {
+      if (cancelled || !boxRef.current) return;
+      qrRef.current = new QRCodeStyling(buildOptions());
+      qrRef.current.append(boxRef.current);
+      setReady(true);
+    });
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // update on any change
+  useEffect(() => {
+    qrRef.current?.update(buildOptions());
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ready, text, style, logo, logoSize, logoMargin, hideDots, ec]);
+
+  const onLogo = (file?: File) => {
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => setLogo(reader.result as string);
+    reader.readAsDataURL(file);
+  };
+
+  const download = () => qrRef.current?.download({ name: 'qrcode', extension: format });
+
+  return (
+    <main className="mx-auto grid max-w-5xl gap-6 p-4 md:grid-cols-[1fr_340px] md:p-8">
+      <section className="space-y-5 rounded-2xl bg-white p-5 shadow-sm">
+        <h1 className="text-xl font-semibold">QR Code Generator</h1>
+
+        <Field label="Text or URL">
+          <textarea className={inputCls + ' h-24'} value={text} onChange={(e) => setText(e.target.value)} />
+        </Field>
+
+        <div>
+          <label className={labelCls}>Presets</label>
+          <div className="flex flex-wrap gap-2">
+            {Object.keys(PRESETS).map((name) => (
+              <button
+                key={name}
+                onClick={() => {
+                  setStyle(PRESETS[name]);
+                  setPreset(name);
+                }}
+                className={`rounded-full border px-3 py-1 text-sm ${
+                  preset === name ? 'border-blue-600 bg-blue-600 text-white' : 'border-slate-300 bg-white'
+                }`}
+              >
+                {name}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="grid grid-cols-2 gap-3">
+          <Field label="Dot shape">
+            <select className={inputCls} value={style.dotType} onChange={(e) => set('dotType', e.target.value as DotType)}>
+              {DOT_TYPES.map((t) => <option key={t}>{t}</option>)}
+            </select>
+          </Field>
+          <Field label="Error correction">
+            <select className={inputCls} value={logo ? 'H' : ec} disabled={!!logo} onChange={(e) => setEc(e.target.value as typeof ec)}>
+              {['L', 'M', 'Q', 'H'].map((t) => <option key={t}>{t}</option>)}
+            </select>
+          </Field>
+          <Field label="Corner frame">
+            <select className={inputCls} value={style.cornerSquareType} onChange={(e) => set('cornerSquareType', e.target.value as CornerSquareType)}>
+              {CORNER_SQUARE_TYPES.map((t) => <option key={t}>{t}</option>)}
+            </select>
+          </Field>
+          <Field label="Corner dot">
+            <select className={inputCls} value={style.cornerDotType} onChange={(e) => set('cornerDotType', e.target.value as CornerDotType)}>
+              {CORNER_DOT_TYPES.map((t) => <option key={t}>{t}</option>)}
+            </select>
+          </Field>
+        </div>
+
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+          <Field label={style.useGradient ? 'Gradient start' : 'Dot color'}>
+            <ColorInput value={style.color} onChange={(v) => set('color', v)} />
+          </Field>
+          {style.useGradient && (
+            <Field label="Gradient end">
+              <ColorInput value={style.color2} onChange={(v) => set('color2', v)} />
+            </Field>
+          )}
+          <Field label="Corner frame">
+            <ColorInput value={style.cornerColor} onChange={(v) => set('cornerColor', v)} />
+          </Field>
+          <Field label="Corner dot">
+            <ColorInput value={style.cornerDotColor} onChange={(v) => set('cornerDotColor', v)} />
+          </Field>
+          <Field label="Background">
+            <ColorInput value={style.bg} onChange={(v) => set('bg', v)} />
+          </Field>
+        </div>
+
+        <label className="flex items-center gap-2 text-sm">
+          <input type="checkbox" checked={style.useGradient} onChange={(e) => set('useGradient', e.target.checked)} />
+          Use gradient
+        </label>
+        {style.useGradient && (
+          <Field label={`Gradient angle: ${style.gradientRotation}°`}>
+            <input type="range" min={0} max={360} value={style.gradientRotation} onChange={(e) => set('gradientRotation', +e.target.value)} className="w-full" />
+          </Field>
+        )}
+
+        <div className="space-y-3 border-t border-slate-200 pt-4">
+          <label className={labelCls}>Logo</label>
+          <div className="flex items-center gap-3">
+            <input type="file" accept="image/*" onChange={(e) => onLogo(e.target.files?.[0])} className="text-sm" />
+            {logo && (
+              <button onClick={() => setLogo(undefined)} className="rounded-lg border border-slate-300 px-3 py-1 text-sm">
+                Remove
+              </button>
+            )}
+          </div>
+          {logo && (
+            <>
+              <Field label={`Logo size: ${Math.round(logoSize * 100)}%`}>
+                <input type="range" min={0.1} max={0.5} step={0.01} value={logoSize} onChange={(e) => setLogoSize(+e.target.value)} className="w-full" />
+              </Field>
+              <Field label={`Logo margin: ${logoMargin}px`}>
+                <input type="range" min={0} max={20} value={logoMargin} onChange={(e) => setLogoMargin(+e.target.value)} className="w-full" />
+              </Field>
+              <label className="flex items-center gap-2 text-sm">
+                <input type="checkbox" checked={hideDots} onChange={(e) => setHideDots(e.target.checked)} />
+                Clear dots behind logo
+              </label>
+            </>
+          )}
+        </div>
+      </section>
+
+      <aside className="h-fit space-y-4 rounded-2xl bg-white p-5 shadow-sm md:sticky md:top-8">
+        <div ref={boxRef} className="flex justify-center overflow-hidden rounded-lg" />
+        <div className="flex gap-2">
+          <select className={inputCls} value={format} onChange={(e) => setFormat(e.target.value as typeof format)}>
+            {FORMATS.map((f) => <option key={f} value={f}>{f.toUpperCase()}</option>)}
+          </select>
+          <button onClick={download} className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white">
+            Download
+          </button>
+        </div>
+      </aside>
+    </main>
+  );
+}
