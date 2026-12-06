@@ -66,6 +66,11 @@ export default function QRGenerator() {
   const [hideDots, setHideDots] = useState(true);
   const [format, setFormat] = useState<(typeof FORMATS)[number]>('png');
   const [ec, setEc] = useState<'L' | 'M' | 'Q' | 'H'>('Q');
+  const [showCaption, setShowCaption] = useState(false);
+  const [caption, setCaption] = useState('My Name');
+  const [capSize, setCapSize] = useState(20); // px at preview scale
+  const [capColor, setCapColor] = useState('#000000');
+  const [capBold, setCapBold] = useState(true);
 
   const boxRef = useRef<HTMLDivElement>(null);
   const qrRef = useRef<QRCodeStyling | null>(null);
@@ -132,7 +137,69 @@ export default function QRGenerator() {
     reader.readAsDataURL(file);
   };
 
-  const download = () => qrRef.current?.download({ name: 'qrcode', extension: format });
+  const save = (blob: Blob) => {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `qrcode.${format}`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  };
+
+  const download = async () => {
+    const withCaption = showCaption && caption.trim() !== '';
+    if (!withCaption) {
+      qrRef.current?.download({ name: 'qrcode', extension: format });
+      return;
+    }
+    // export at high resolution, then add the caption underneath
+    const { default: QR } = await import('qr-code-styling');
+    const S = 1024;
+    const k = S / SIZE;
+    const fontPx = capSize * k;
+    const capH = Math.round(fontPx * 1.9);
+    const big = new QR({ ...buildOptions(), width: S, height: S, type: format === 'svg' ? 'svg' : 'canvas' });
+    const raw = (await big.getRawData(format)) as Blob | null;
+    if (!raw) return;
+    const weight = capBold ? 700 : 400;
+    const text = caption.trim();
+
+    if (format === 'svg') {
+      const inner = (await raw.text()).replace(/<\?xml[^>]*\?>/, '');
+      const esc = text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+      const svg =
+        `<svg xmlns="http://www.w3.org/2000/svg" width="${S}" height="${S + capH}" viewBox="0 0 ${S} ${S + capH}">` +
+        `<rect width="100%" height="100%" fill="${style.bg}"/>${inner}` +
+        `<text x="${S / 2}" y="${S + capH * 0.6}" text-anchor="middle" font-family="system-ui, sans-serif" ` +
+        `font-size="${fontPx}" font-weight="${weight}" fill="${capColor}">${esc}</text></svg>`;
+      save(new Blob([svg], { type: 'image/svg+xml' }));
+      return;
+    }
+
+    const img = await createImageBitmap(raw);
+    const canvas = document.createElement('canvas');
+    canvas.width = S;
+    canvas.height = S + capH;
+    const ctx = canvas.getContext('2d')!;
+    ctx.fillStyle = style.bg;
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(img, 0, 0, S, S);
+    // shrink long text so it fits the width
+    let px = fontPx;
+    const font = (n: number) => `${weight} ${n}px system-ui, sans-serif`;
+    ctx.font = font(px);
+    const maxW = S * 0.92;
+    const w = ctx.measureText(text).width;
+    if (w > maxW) {
+      px = (px * maxW) / w;
+      ctx.font = font(px);
+    }
+    ctx.fillStyle = capColor;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(text, S / 2, S + capH * 0.45);
+    const mime = format === 'png' ? 'image/png' : `image/${format}`;
+    canvas.toBlob((b) => b && save(b), mime, 0.95);
+  };
 
   return (
     <main className="mx-auto grid max-w-5xl gap-6 p-4 md:grid-cols-[1fr_340px] md:p-8">
@@ -217,6 +284,32 @@ export default function QRGenerator() {
         )}
 
         <div className="space-y-3 border-t border-slate-200 pt-4">
+          <label className="flex items-center gap-2 text-sm font-medium">
+            <input type="checkbox" checked={showCaption} onChange={(e) => setShowCaption(e.target.checked)} />
+            Show name / text below QR
+          </label>
+          {showCaption && (
+            <>
+              <Field label="Caption">
+                <input className={inputCls} value={caption} onChange={(e) => setCaption(e.target.value)} />
+              </Field>
+              <div className="grid grid-cols-2 gap-3">
+                <Field label={`Size: ${capSize}px`}>
+                  <input type="range" min={10} max={48} value={capSize} onChange={(e) => setCapSize(+e.target.value)} className="w-full" />
+                </Field>
+                <Field label="Color">
+                  <ColorInput value={capColor} onChange={setCapColor} />
+                </Field>
+              </div>
+              <label className="flex items-center gap-2 text-sm">
+                <input type="checkbox" checked={capBold} onChange={(e) => setCapBold(e.target.checked)} />
+                Bold
+              </label>
+            </>
+          )}
+        </div>
+
+        <div className="space-y-3 border-t border-slate-200 pt-4">
           <label className={labelCls}>Logo</label>
           <div className="flex items-center gap-3">
             <input type="file" accept="image/*" onChange={(e) => onLogo(e.target.files?.[0])} className="text-sm" />
@@ -244,7 +337,17 @@ export default function QRGenerator() {
       </section>
 
       <aside className="h-fit space-y-4 rounded-2xl bg-white p-5 shadow-sm md:sticky md:top-8">
-        <div ref={boxRef} className="flex justify-center overflow-hidden rounded-lg" />
+        <div className="overflow-hidden rounded-lg" style={{ background: style.bg }}>
+          <div ref={boxRef} className="flex justify-center" />
+          {showCaption && caption.trim() !== '' && (
+            <div
+              className="break-words px-3 pb-3 text-center"
+              style={{ color: capColor, fontSize: capSize, fontWeight: capBold ? 700 : 400, lineHeight: 1.2 }}
+            >
+              {caption}
+            </div>
+          )}
+        </div>
         <div className="flex gap-2">
           <select className={inputCls} value={format} onChange={(e) => setFormat(e.target.value as typeof format)}>
             {FORMATS.map((f) => <option key={f} value={f}>{f.toUpperCase()}</option>)}
